@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+/* 讓遊戲填滿整個瀏覽器視窗 */
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden; /* 防止出現滾動條 */
+  background-color: #000; /* 設定背景色為黑色，增加沉浸感 */
+}
+
+/* 禁止選取文字，避免遊玩時滑鼠誤觸反白 */
+body {
+  -webkit-user-select: none; /* Safari */
+  -ms-user-select: none;     /* IE 10+ */
+  user-select: none;         /* 標準寫法 */
+}
+
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>蜀相：改變歷史的軍師</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@300;400;700;900&family=Noto+Sans+TC:wght@300;500;800&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #050505;
+            color: #e5e5e5;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            background-image: radial-gradient(circle at center, #1a1a1a 0%, #000000 100%);
+        }
+
+        .serif-text { font-family: 'Noto Serif TC', serif; }
+
+        /* 隱藏元素與畫面切換 */
+        .hidden-screen { display: none !important; }
+        
+        /* 歷史長卷展開動畫 */
+        @keyframes scrollUnroll {
+            0% { transform: scaleX(0); opacity: 0; }
+            100% { transform: scaleX(1); opacity: 1; }
+        }
+        .scroll-anim { animation: scrollUnroll 1.5s cubic-bezier(0.25, 1, 0.5, 1) forwards; transform-origin: center; }
+
+        /* 天秤動畫 */
+        .scale-beam { transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+        .droppable-zone { transition: all 0.3s; }
+        .droppable-zone.drag-over { background-color: rgba(217, 119, 6, 0.2); border-color: #f59e0b; box-shadow: 0 0 20px rgba(217, 119, 6, 0.4); }
+        .draggable-item { cursor: grab; transition: transform 0.1s; }
+        .draggable-item:active { cursor: grabbing; transform: scale(0.95); }
+
+        /* 窺視未來 (毛玻璃特效) */
+        .future-vision {
+            filter: blur(8px);
+            opacity: 0.3;
+            transition: all 0.5s ease;
+        }
+        .future-active .future-vision {
+            filter: blur(0px);
+            opacity: 1;
+            text-shadow: 0 0 10px rgba(16, 185, 129, 0.5);
+            color: #34d399; /* emerald-400 */
+        }
+
+        /* 奏章蓋章特效 */
+        @keyframes stampSmash {
+            0% { transform: scale(3) rotate(-20deg); opacity: 0; }
+            50% { transform: scale(0.8) rotate(5deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .stamp-mark {
+            position: absolute;
+            color: #dc2626; /* red-600 */
+            font-size: 4rem;
+            font-weight: 900;
+            font-family: 'Noto Serif TC', serif;
+            border: 4px solid #dc2626;
+            padding: 4px 12px;
+            border-radius: 8px;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .stamp-anim { animation: stampSmash 0.3s forwards ease-out; }
+
+        /* 五丈原生命沙漏 */
+        @keyframes sandDrain {
+            0% { height: 100%; }
+            100% { height: 0%; }
+        }
+        .sand-draining { animation: sandDrain linear forwards; }
+        
+        /* 脈搏心跳 (壓力過大) */
+        @keyframes heartbeat {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        .high-stress { animation: heartbeat 0.8s infinite; border-color: #ef4444 !important; box-shadow: inset 0 0 20px rgba(239, 68, 68, 0.3); }
+
+        /* UI 進度條平滑過渡 */
+        .bar-transition { transition: width 0.5s ease-in-out, background-color 0.5s ease; }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col relative">
+
+    <!-- 頂部狀態列 (HUD) -->
+    <div id="hud" class="absolute top-0 inset-x-0 p-4 z-50 flex justify-between items-start hidden-screen pointer-events-none">
+        <!-- 左側：諸葛亮身心狀態 -->
+        <div class="space-y-3 pointer-events-auto w-48">
+            <div id="health-container" class="bg-stone-900/90 border border-stone-700 p-2 rounded-lg shadow-lg transition-all">
+                <div class="flex justify-between text-[10px] text-stone-400 mb-1 font-bold">
+                    <span>丞相壽命 (健康)</span>
+                    <span id="health-val" class="text-emerald-400">100%</span>
+                </div>
+                <div class="w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
+                    <div id="health-bar" class="h-full bg-emerald-500 bar-transition" style="width: 100%;"></div>
+                </div>
+            </div>
+            
+            <div id="stress-container" class="bg-stone-900/90 border border-stone-700 p-2 rounded-lg shadow-lg transition-all">
+                <div class="flex justify-between text-[10px] text-stone-400 mb-1 font-bold">
+                    <span>心理壓力 (鞠躬盡瘁)</span>
+                    <span id="stress-val" class="text-red-400">0%</span>
+                </div>
+                <div class="w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
+                    <div id="stress-bar" class="h-full bg-red-500 bar-transition" style="width: 0%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右側：國家資源 -->
+        <div class="space-y-2 pointer-events-auto w-40">
+            <!-- 民心 -->
+            <div class="bg-stone-900/80 border border-stone-700 px-3 py-1.5 rounded-lg flex justify-between items-center">
+                <span class="text-[10px] text-stone-400">民心</span>
+                <span id="morale-val" class="text-sky-300 font-mono text-sm font-bold">50</span>
+            </div>
+            <!-- 糧草 -->
+            <div class="bg-stone-900/80 border border-stone-700 px-3 py-1.5 rounded-lg flex justify-between items-center">
+                <span class="text-[10px] text-stone-400">糧草</span>
+                <span id="rations-val" class="text-amber-300 font-mono text-sm font-bold">50</span>
+            </div>
+            <!-- 兵力 -->
+            <div class="bg-stone-900/80 border border-stone-700 px-3 py-1.5 rounded-lg flex justify-between items-center">
+                <span class="text-[10px] text-stone-400">兵力</span>
+                <span id="troops-val" class="text-red-300 font-mono text-sm font-bold">50</span>
+            </div>
+            <button onclick="toggleAudio()" id="audioBtn" class="w-full mt-2 bg-stone-800 hover:bg-stone-700 text-stone-400 text-[10px] py-1 rounded border border-stone-600">🔊 聲音</button>
+        </div>
+    </div>
+
+    <!-- 0. 開場畫面 -->
+    <div id="screen-start" class="absolute inset-0 flex flex-col items-center justify-center bg-black z-40">
+        <div class="w-full max-w-2xl text-center scroll-anim">
+            <h1 class="text-5xl md:text-6xl text-amber-500 font-black mb-6 tracking-[0.3em] serif-text drop-shadow-[0_0_15px_rgba(217,119,6,0.6)]">蜀相</h1>
+            <h2 class="text-xl md:text-2xl text-stone-300 mb-12 tracking-widest serif-text font-light">改變歷史的無名軍師</h2>
+            
+            <div class="bg-stone-900/60 border border-stone-700 p-6 md:p-8 rounded-xl max-w-lg mx-auto mb-10 shadow-2xl">
+                <p class="text-stone-300 text-sm leading-loose tracking-widest text-left">
+                    如果你能看透未來，你能否改變蜀漢的命運？<br><br>
+                    你將作為諸葛亮身邊的幕僚，在歷史的十字路口提出建言。<br>
+                    <span class="text-red-400">但請記住：</span>《蜀相》的悲劇，往往不是因為打敗仗，而是因為在「理想」與「現實」間的過度燃燒。
+                </p>
+                <div class="mt-6 flex justify-around text-[10px] text-stone-500 font-bold">
+                    <span>⚖️ 平衡國家資源</span>
+                    <span>👁️ 窺視未來後果</span>
+                    <span>📜 親批出師奏章</span>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="bg-amber-900 hover:bg-amber-800 text-stone-100 font-bold py-3.5 px-12 rounded-full tracking-[0.2em] transition-all transform hover:scale-105 active:scale-95 border border-amber-700 shadow-[0_0_20px_rgba(180,83,9,0.5)]">
+                推開歷史長卷
+            </button>
+        </div>
+    </div>
+
+    <!-- 1. 時間軸導航 -->
+    <div id="screen-timeline" class="absolute inset-0 hidden-screen flex-col items-center justify-center p-6 z-30 bg-stone-950">
+        <h2 class="text-2xl text-amber-400 serif-text tracking-widest mb-16 font-bold">歷史的十字路口</h2>
+        
+        <div class="relative w-full max-w-3xl flex justify-between items-center before:content-[''] before:absolute before:top-1/2 before:left-0 before:right-0 before:h-1 before:bg-stone-800 before:-translate-y-1/2 before:z-0">
+            
+            <!-- 節點由 JS 動態生成 -->
+            <div id="timeline-nodes" class="w-full flex justify-between z-10"></div>
+            
+        </div>
+        <p id="timeline-desc" class="mt-16 text-stone-400 text-sm tracking-widest h-10 text-center max-w-md leading-relaxed"></p>
+    </div>
+
+    <!-- 2. 歷史天秤 (隆中對/戰略分配) -->
+    <div id="screen-balance" class="absolute inset-0 hidden-screen flex-col items-center justify-center p-4 z-30 bg-stone-950">
+        <div class="text-center mb-8">
+            <h2 class="text-2xl text-amber-500 serif-text tracking-widest mb-2">戰略天秤：隆中決策</h2>
+            <p class="text-stone-400 text-xs">將下方的「國家資源」拖曳至天秤兩端，決定蜀漢初期的發展側重。</p>
+        </div>
+
+        <div class="relative w-full max-w-2xl flex flex-col items-center">
+            <!-- 天秤視覺 -->
+            <div class="w-10 h-32 bg-stone-700 rounded-t-full relative z-0"></div> <!-- 支柱 -->
+            <div id="scale-beam" class="absolute top-6 w-full h-4 bg-amber-900 rounded-full scale-beam z-10 flex justify-between items-center px-4 shadow-lg border border-amber-700">
+                <!-- 左秤盤 (理想/軍事) -->
+                <div class="absolute -left-10 top-2 w-32 flex flex-col items-center">
+                    <div class="w-1 h-16 bg-stone-500"></div>
+                    <div id="zone-ideal" class="droppable-zone w-32 h-24 bg-stone-800/80 border-2 border-dashed border-red-500/50 rounded-b-3xl flex flex-wrap content-start p-2 gap-1" data-zone="ideal">
+                        <span class="w-full text-center text-[10px] text-red-400 font-bold mb-1">北伐中原 (軍事)</span>
+                    </div>
+                </div>
+                <!-- 右秤盤 (現實/內政) -->
+                <div class="absolute -right-10 top-2 w-32 flex flex-col items-center">
+                    <div class="w-1 h-16 bg-stone-500"></div>
+                    <div id="zone-reality" class="droppable-zone w-32 h-24 bg-stone-800/80 border-2 border-dashed border-sky-500/50 rounded-b-3xl flex flex-wrap content-start p-2 gap-1" data-zone="reality">
+                        <span class="w-full text-center text-[10px] text-sky-400 font-bold mb-1">休養生息 (內政)</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 待分配資源 -->
+            <div id="balance-resources" class="mt-32 w-full max-w-md bg-stone-900 border border-stone-700 p-4 rounded-xl flex justify-center gap-4 min-h-[80px]">
+                <div class="draggable-item bg-amber-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-1" data-val="rations">糧草輜重</div>
+                <div class="draggable-item bg-red-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-2" data-val="troops">精銳兵力</div>
+                <div class="draggable-item bg-sky-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-3" data-val="time">發展時間</div>
+            </div>
+            
+            <button id="btn-confirm-balance" onclick="confirmBalance()" class="mt-8 bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs px-8 py-2 rounded-full border border-stone-600 hidden transition-all">
+                確認戰略國策
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. 出師表簽署系統 (批閱奏章) -->
+    <div id="screen-memorial" class="absolute inset-0 hidden-screen flex-col items-center justify-center p-4 z-30 bg-[#1a1814]">
+        <div class="text-center mb-6">
+            <h2 class="text-2xl text-amber-500 serif-text tracking-widest mb-2">親批奏章：籌備北伐</h2>
+            <p class="text-stone-400 text-xs">丞相日理萬機。請代為決定以下軍國大事，你的決策將直接影響國家資源與丞相壓力。</p>
+        </div>
+
+        <div class="relative w-full max-w-md bg-[#e5e0d8] text-stone-900 p-8 rounded-sm shadow-[0_0_40px_rgba(0,0,0,0.8)] min-h-[300px] flex flex-col justify-between" style="background-image: linear-gradient(rgba(0,0,0,0.05) 1px, transparent 1px); background-size: 100% 24px;">
+            <div class="absolute top-0 right-8 w-8 h-full bg-red-900/5"></div> <!-- 仿古信箋紅線 -->
+            
+            <div>
+                <h3 id="memorial-title" class="text-xl font-bold serif-text mb-4 border-b border-stone-400 pb-2">【軍情急報】</h3>
+                <p id="memorial-desc" class="text-sm leading-loose tracking-wide serif-text font-medium"></p>
+                <div id="memorial-impacts" class="mt-4 text-[10px] text-stone-500 font-mono space-y-1"></div>
+            </div>
+            
+            <!-- 蓋章動畫容器 -->
+            <div id="stamp-container" class="absolute inset-0 flex items-center justify-center pointer-events-none"></div>
+
+            <div class="grid grid-cols-3 gap-3 mt-8 border-t border-stone-400 pt-4">
+                <button onclick="stampMemorial('approve')" class="bg-red-800 hover:bg-red-700 text-white font-bold py-2 rounded shadow-md text-sm serif-text active:scale-95 transition-transform">准奏</button>
+                <button onclick="stampMemorial('delay')" class="bg-amber-700 hover:bg-amber-600 text-white font-bold py-2 rounded shadow-md text-sm serif-text active:scale-95 transition-transform">暫緩</button>
+                <button onclick="stampMemorial('reject')" class="bg-stone-700 hover:bg-stone-600 text-white font-bold py-2 rounded shadow-md text-sm serif-text active:scale-95 transition-transform">駁回</button>
+            </div>
+        </div>
+        <div class="mt-4 text-stone-500 text-xs tracking-widest font-mono">待批閱：<span id="memorial-count">1 / 3</span></div>
+    </div>
+
+    <!-- 4. 未來預視 (選擇戰術) -->
+    <div id="screen-future" class="absolute inset-0 hidden-screen flex-col items-center justify-center p-4 z-30 bg-stone-950">
+        <div class="text-center mb-8">
+            <h2 class="text-2xl text-amber-500 serif-text tracking-widest mb-2">祁山之戰：戰術抉擇</h2>
+            <p class="text-stone-400 text-xs">按住下方的「👁️ 窺視未來」按鈕，可短暫看透每個選項的潛在後果。</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-3xl" id="future-options-container">
+            <!-- 選項 1 -->
+            <div class="bg-stone-900 border border-stone-700 p-6 rounded-xl relative overflow-hidden group">
+                <h3 class="text-lg text-red-400 font-bold mb-3 serif-text">急攻祁山，強出奇兵</h3>
+                <p class="text-xs text-stone-400 mb-4 h-10">魏軍未穩，若出子午谷奇兵，有望直取長安。</p>
+                <div class="future-vision absolute inset-x-0 bottom-0 h-20 bg-stone-950/90 p-3 flex flex-col justify-center border-t border-stone-800">
+                    <span class="text-[10px] block">後果預視：</span>
+                    <span class="text-xs">【勝算極高】但將過度透支兵力，且丞相焦慮大增 (壓力+30, 兵力-30)</span>
+                </div>
+                <button onclick="selectTactic('aggressive')" class="absolute top-4 right-4 bg-stone-800 hover:bg-stone-700 text-xs px-3 py-1 rounded border border-stone-600 z-10">選擇此策</button>
+            </div>
+
+            <!-- 選項 2 -->
+            <div class="bg-stone-900 border border-stone-700 p-6 rounded-xl relative overflow-hidden group">
+                <h3 class="text-lg text-sky-400 font-bold mb-3 serif-text">步步為營，屯田久戰</h3>
+                <p class="text-xs text-stone-400 mb-4 h-10">於五丈原分兵屯田，作長期抗戰之準備。</p>
+                <div class="future-vision absolute inset-x-0 bottom-0 h-20 bg-stone-950/90 p-3 flex flex-col justify-center border-t border-stone-800">
+                    <span class="text-[10px] block">後果預視：</span>
+                    <span class="text-xs">【局勢膠著】保全了實力，但士氣將受挫，難以速勝 (糧草+20, 民心-20)</span>
+                </div>
+                <button onclick="selectTactic('defensive')" class="absolute top-4 right-4 bg-stone-800 hover:bg-stone-700 text-xs px-3 py-1 rounded border border-stone-600 z-10">選擇此策</button>
+            </div>
+        </div>
+
+        <button id="btn-peek" onmousedown="peekFuture(true)" onmouseup="peekFuture(false)" onmouseleave="peekFuture(false)" ontouchstart="peekFuture(true)" ontouchend="peekFuture(false)" class="mt-12 bg-emerald-900 hover:bg-emerald-800 text-stone-100 font-bold py-3 px-10 rounded-full shadow-[0_0_15px_rgba(16,185,129,0.3)] transition-all active:scale-95 flex items-center gap-2">
+            <span class="text-xl">👁️</span> 長按窺視未來
+        </button>
+    </div>
+
+    <!-- 5. 五丈原倒數 (限時抉擇) -->
+    <div id="screen-countdown" class="absolute inset-0 hidden-screen flex-col items-center justify-center p-4 z-30 bg-red-950/20">
+        <div class="text-center mb-6">
+            <h2 class="text-2xl text-red-500 serif-text tracking-widest mb-1 animate-pulse">星落秋風五丈原</h2>
+            <p class="text-stone-400 text-xs">丞相壽命正迅速流逝... 請在沙漏漏盡前，處理最後的遺願！</p>
+        </div>
+
+        <div class="flex gap-8 items-center w-full max-w-2xl">
+            <!-- 沙漏 UI -->
+            <div class="w-16 h-32 border-2 border-stone-600 rounded-3xl relative flex flex-col justify-between p-1 bg-stone-900/50 shadow-[0_0_20px_rgba(220,38,38,0.3)]">
+                <div class="w-full h-[45%] bg-stone-800 rounded-t-2xl relative overflow-hidden">
+                    <div id="sand-top" class="absolute bottom-0 w-full bg-amber-500"></div>
+                </div>
+                <div class="w-0.5 h-[10%] bg-amber-500 mx-auto opacity-50"></div>
+                <div class="w-full h-[45%] bg-stone-800 rounded-b-2xl relative overflow-hidden flex items-end">
+                    <div id="sand-bottom" class="w-full bg-amber-500 h-[0%] transition-all"></div>
+                </div>
+            </div>
+
+            <!-- 限時任務區 -->
+            <div class="flex-1 bg-stone-900/80 border border-red-900/50 p-6 rounded-xl relative overflow-hidden">
+                <div id="wuzhang-warning" class="absolute inset-0 bg-red-600/10 pointer-events-none animate-pulse"></div>
+                <h3 id="wuzhang-task-title" class="text-lg text-amber-200 font-bold mb-3 serif-text"></h3>
+                <p id="wuzhang-task-desc" class="text-xs text-stone-300 mb-6"></p>
+                <div id="wuzhang-options" class="grid grid-cols-2 gap-3">
+                    <!-- 動態生成按鈕 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. 歷史審判 (結局) -->
+    <div id="screen-judgment" class="absolute inset-0 hidden-screen flex-col items-center justify-start pt-16 p-4 z-40 bg-stone-950 overflow-y-auto">
+        <h2 class="text-3xl text-amber-500 serif-text tracking-[0.3em] mb-12 font-black border-b border-stone-800 pb-4">歷史審判庭</h2>
+        
+        <!-- 審判者對白呈現區 -->
+        <div class="w-full max-w-2xl space-y-6 mb-12" id="judgment-dialogues">
+            <!-- JS 動態插入: 將軍、百姓、學者、杜甫的評價 -->
+        </div>
+
+        <!-- 最終結局結算卡 -->
+        <div id="final-verdict" class="w-full max-w-md bg-[#121212] border border-stone-700 p-6 rounded-2xl shadow-[0_0_30px_rgba(0,0,0,0.8)] text-center opacity-0 transform translate-y-10 transition-all duration-1000">
+            <span id="end-icon" class="text-5xl block mb-2">📜</span>
+            <h3 id="end-title" class="text-2xl font-black serif-text tracking-widest text-red-500 mb-2">出師未捷身先死</h3>
+            <p id="end-poem" class="text-amber-400 font-bold tracking-widest serif-text mb-4 pb-4 border-b border-stone-800">長使英雄淚滿襟</p>
+            <p id="end-desc" class="text-stone-400 text-xs leading-relaxed text-left"></p>
+            
+            <div class="mt-6 flex justify-between text-[10px] text-stone-500 bg-stone-900 p-2 rounded">
+                <span>最終健康: <span id="end-health" class="text-emerald-400 font-mono">0</span></span>
+                <span>最終壓力: <span id="end-stress" class="text-red-400 font-mono">0</span></span>
+                <span>民心: <span id="end-morale" class="text-sky-400 font-mono">0</span></span>
+            </div>
+
+            <button onclick="location.reload()" class="mt-8 bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs px-8 py-2.5 rounded-full border border-stone-600 transition-all">
+                重新推演歷史 ↺
+            </button>
+        </div>
+    </div>
+
+    <!-- 全域系統提示 -->
+    <div id="sysMessage" class="absolute top-20 left-1/2 transform -translate-x-1/2 bg-stone-800/90 border border-stone-600 text-amber-200 px-6 py-2 rounded-full text-xs tracking-widest opacity-0 transition-opacity duration-500 z-[100] pointer-events-none shadow-xl"></div>
+
+    <script>
+        // --- STREAMING_CHUNK: Setting up Web Audio API and Core State ---
+        class AudioEngine {
+            constructor() { this.ctx = null; this.muted = false; }
+            init() { 
+                if (!this.ctx) { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } 
+                if (this.ctx.state === 'suspended') this.ctx.resume(); 
+            }
+            playTone(freq, type, duration, vol = 0.1) {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(); osc.stop(this.ctx.currentTime + duration);
+            }
+            click() { this.playTone(300, 'sine', 0.1, 0.05); }
+            stamp() { this.playTone(100, 'square', 0.2, 0.2); setTimeout(()=>this.playTone(80, 'sawtooth', 0.2, 0.1), 50); }
+            warning() { this.playTone(200, 'sawtooth', 0.4, 0.15); }
+            success() { this.playTone(523, 'triangle', 0.15, 0.1); setTimeout(()=>this.playTone(659, 'triangle', 0.2, 0.1), 100); }
+        }
+        const sfx = new AudioEngine();
+
+        function toggleAudio() {
+            sfx.init(); sfx.muted = !sfx.muted;
+            document.getElementById('audioBtn').innerText = sfx.muted ? "🔇 靜音" : "🔊 聲音";
+        }
+
+        function showSysMsg(msg) {
+            const el = document.getElementById('sysMessage');
+            el.innerText = msg; el.style.opacity = 1;
+            setTimeout(() => { el.style.opacity = 0; }, 3000);
+        }
+
+        // 核心狀態
+        let stats = { health: 100, stress: 0, morale: 50, rations: 50, troops: 50 };
+        let currentEventIndex = 0;
+        let healthDrainInterval = null;
+
+        const timelineEvents = [
+            { id: 'balance', name: '隆中決策', state: 'locked' },
+            { id: 'memorial', name: '北伐籌備', state: 'locked' },
+            { id: 'future', name: '祁山之戰', state: 'locked' },
+            { id: 'countdown', name: '星落五丈原', state: 'locked' },
+            { id: 'judgment', name: '歷史審判', state: 'locked' }
+        ];
+
+        function updateHUD() {
+            // 限制範圍 0-100
+            for(let key in stats) stats[key] = Math.max(0, Math.min(100, stats[key]));
+
+            document.getElementById('health-val').innerText = `${stats.health}%`;
+            document.getElementById('health-bar').style.width = `${stats.health}%`;
+            
+            document.getElementById('stress-val').innerText = `${stats.stress}%`;
+            document.getElementById('stress-bar').style.width = `${stats.stress}%`;
+
+            document.getElementById('morale-val').innerText = stats.morale;
+            document.getElementById('rations-val').innerText = stats.rations;
+            document.getElementById('troops-val').innerText = stats.troops;
+
+            // 壓力過高警告
+            const hc = document.getElementById('health-container');
+            if (stats.stress >= 80) hc.classList.add('high-stress');
+            else hc.classList.remove('high-stress');
+            
+            // 如果健康歸零，直接進入失敗結局
+            if (stats.health <= 0 && currentEventIndex < 4) {
+                forceEarlyEnd();
+            }
+        }
+
+        function modifyStats(changes, msg) {
+            for(let key in changes) {
+                stats[key] += changes[key];
+            }
+            // 壓力系統機制：壓力每超過 50，健康會開始扣損
+            if (stats.stress > 60) stats.health -= 5;
+            if (stats.stress > 80) stats.health -= 10;
+            if (stats.stress < 30 && stats.health < 100) stats.health += 5;
+
+            updateHUD();
+            if (msg) showSysMsg(msg);
+        }
+
+        // --- STREAMING_CHUNK: Main Flow & Timeline ---
+        function startGame() {
+            sfx.init(); sfx.click();
+            document.getElementById('screen-start').style.opacity = 0;
+            setTimeout(() => {
+                document.getElementById('screen-start').classList.add('hidden-screen');
+                document.getElementById('hud').classList.remove('hidden-screen');
+                document.getElementById('screen-timeline').classList.remove('hidden-screen');
+                document.getElementById('screen-timeline').classList.add('flex');
+                
+                timelineEvents[0].state = 'active';
+                renderTimeline();
+            }, 1000);
+        }
+
+        function renderTimeline() {
+            const container = document.getElementById('timeline-nodes');
+            container.innerHTML = '';
+            
+            timelineEvents.forEach((ev, index) => {
+                const isPast = index < currentEventIndex;
+                const isActive = index === currentEventIndex;
+                
+                let colorClass = 'bg-stone-700 text-stone-500 border-stone-600'; // locked
+                if (isPast) colorClass = 'bg-emerald-900/50 text-emerald-500 border-emerald-600';
+                if (isActive) colorClass = 'bg-amber-600 text-stone-900 border-amber-400 shadow-[0_0_15px_rgba(217,119,6,0.6)] animate-pulse cursor-pointer';
+
+                const node = document.createElement('div');
+                node.className = `w-20 h-10 rounded-full border-2 flex items-center justify-center text-xs font-bold serif-text ${colorClass} transition-all relative`;
+                node.innerText = ev.name;
+                
+                if (isActive) {
+                    node.onclick = () => startEvent(ev.id);
+                    document.getElementById('timeline-desc').innerText = `即將進入：${ev.name}... 點擊發光的節點以繼續。`;
+                }
+
+                container.appendChild(node);
+            });
+        }
+
+        function startEvent(id) {
+            sfx.click();
+            document.getElementById('screen-timeline').classList.add('hidden-screen');
+            document.getElementById('screen-timeline').classList.remove('flex');
+            
+            if (id === 'balance') initBalance();
+            if (id === 'memorial') initMemorial();
+            if (id === 'future') initFutureSight();
+            if (id === 'countdown') initCountdown();
+            if (id === 'judgment') initJudgment();
+        }
+
+        function completeCurrentEvent() {
+            currentEventIndex++;
+            if(currentEventIndex < timelineEvents.length) timelineEvents[currentEventIndex].state = 'active';
+            
+            // 隱藏所有遊戲畫面
+            ['balance', 'memorial', 'future', 'countdown'].forEach(id => {
+                const el = document.getElementById(`screen-${id}`);
+                if(el) { el.classList.add('hidden-screen'); el.classList.remove('flex'); }
+            });
+
+            if (currentEventIndex < timelineEvents.length) {
+                document.getElementById('screen-timeline').classList.remove('hidden-screen');
+                document.getElementById('screen-timeline').classList.add('flex');
+                renderTimeline();
+            }
+        }
+
+        // --- STREAMING_CHUNK: Mechanic 1 - Balance Scale ---
+        let balanceZones = { ideal: 0, reality: 0 };
+        let balanceItemsCount = 0;
+
+        function initBalance() {
+            const el = document.getElementById('screen-balance');
+            el.classList.remove('hidden-screen'); el.classList.add('flex');
+            
+            // 重置
+            balanceZones = { ideal: 0, reality: 0 };
+            balanceItemsCount = 0;
+            document.getElementById('zone-ideal').innerHTML = '<span class="w-full text-center text-[10px] text-red-400 font-bold mb-1">北伐中原 (軍事)</span>';
+            document.getElementById('zone-reality').innerHTML = '<span class="w-full text-center text-[10px] text-sky-400 font-bold mb-1">休養生息 (內政)</span>';
+            document.getElementById('scale-beam').style.transform = `rotate(0deg)`;
+            document.getElementById('btn-confirm-balance').classList.add('hidden');
+            
+            const resContainer = document.getElementById('balance-resources');
+            resContainer.innerHTML = `
+                <div class="draggable-item bg-amber-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-1" data-val="rations">糧草輜重</div>
+                <div class="draggable-item bg-red-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-2" data-val="troops">精銳兵力</div>
+                <div class="draggable-item bg-sky-700 text-white text-xs px-3 py-1.5 rounded shadow" draggable="true" id="res-3" data-val="time">發展時間</div>
+            `;
+
+            setupDragAndDrop();
+        }
+
+        function setupDragAndDrop() {
+            const items = document.querySelectorAll('.draggable-item');
+            const zones = document.querySelectorAll('.droppable-zone');
+
+            items.forEach(item => {
+                item.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('text/plain', e.target.id);
+                    sfx.click();
+                });
+            });
+
+            zones.forEach(zone => {
+                zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+                zone.addEventListener('dragleave', (e) => { zone.classList.remove('drag-over'); });
+                zone.addEventListener('drop', (e) => {
+                    e.preventDefault(); zone.classList.remove('drag-over');
+                    const id = e.dataTransfer.getData('text/plain');
+                    const el = document.getElementById(id);
+                    if (el) {
+                        zone.appendChild(el);
+                        sfx.click();
+                        updateScaleVisuals();
+                    }
+                });
+            });
+        }
+
+        function updateScaleVisuals() {
+            const idealCount = document.getElementById('zone-ideal').querySelectorAll('.draggable-item').length;
+            const realityCount = document.getElementById('zone-reality').querySelectorAll('.draggable-item').length;
+            balanceZones.ideal = idealCount;
+            balanceZones.reality = realityCount;
+            
+            const tilt = (realityCount - idealCount) * 10; // -為偏向左(理想)，+為偏向右(現實)
+            document.getElementById('scale-beam').style.transform = `rotate(${tilt}deg)`;
+
+            balanceItemsCount = idealCount + realityCount;
+            if (balanceItemsCount === 3) {
+                document.getElementById('btn-confirm-balance').classList.remove('hidden');
+            }
+        }
+
+        function confirmBalance() {
+            // 結算天秤結果
+            if (balanceZones.ideal > balanceZones.reality) {
+                modifyStats({ troops: 20, morale: 10, stress: 20 }, "注重軍事，兵力上升，但丞相壓力大增！");
+            } else if (balanceZones.reality > balanceZones.ideal) {
+                modifyStats({ rations: 30, troops: -10, stress: -10 }, "注重內政，糧草豐足，壓力減緩。");
+            }
+            setTimeout(completeCurrentEvent, 1500);
+        }
+
+        // --- STREAMING_CHUNK: Mechanic 2 - Memorial Stamping ---
+        const memorials = [
+            { desc: "李嚴上奏：連年征戰，益州疲弊，請求暫緩北伐徵兵。", options: {
+                approve: { morale: 20, troops: -20, stress: -15, msg: "安撫百姓，民心上升，但兵源短缺。" },
+                reject: { morale: -20, troops: 20, stress: 15, msg: "強行徵兵，引發民怨，但軍容壯大。" },
+                delay: { stress: 10, msg: "問題懸而未決，徒增焦慮。" }
+            }},
+            { desc: "魏延上奏：請賜精兵五千，由子午谷直搗長安！", options: {
+                approve: { troops: -30, morale: 20, stress: 30, msg: "軍事豪賭！損失慘重，但極大振奮士氣！壓力激增。" },
+                reject: { troops: 10, stress: -5, msg: "行事謹慎，保全兵力。" },
+                delay: { stress: 10, msg: "拖延軍機，將領不滿。" }
+            }},
+            { desc: "後主詔書：請相父多加休息，勿事必躬親。", options: {
+                approve: { health: 20, stress: -30, morale: -10, msg: "休養生息，健康恢復，但朝政效率降低。" },
+                reject: { health: -15, stress: 20, morale: 10, msg: "【鞠躬盡瘁】感動全國，但健康受損！" },
+                delay: { stress: 5, msg: "依然忙碌於公務。" }
+            }}
+        ];
+        let memorialIndex = 0;
+
+        function initMemorial() {
+            const el = document.getElementById('screen-memorial');
+            el.classList.remove('hidden-screen'); el.classList.add('flex');
+            memorialIndex = 0;
+            loadMemorial();
+        }
+
+        function loadMemorial() {
+            if (memorialIndex >= memorials.length) {
+                setTimeout(completeCurrentEvent, 1000);
+                return;
+            }
+            const data = memorials[memorialIndex];
+            document.getElementById('memorial-desc').innerText = data.desc;
+            document.getElementById('memorial-count').innerText = `${memorialIndex + 1} / 3`;
+            
+            // 顯示預計影響
+            document.getElementById('memorial-impacts').innerHTML = `
+                <div class="text-red-800/60 font-bold">准：${getImpactStr(data.options.approve)}</div>
+                <div class="text-stone-600/60 font-bold">駁：${getImpactStr(data.options.reject)}</div>
+            `;
+        }
+        
+        function getImpactStr(opt) {
+            let str = [];
+            if(opt.health) str.push(`健康${opt.health>0?'+':''}${opt.health}`);
+            if(opt.stress) str.push(`壓力${opt.stress>0?'+':''}${opt.stress}`);
+            if(opt.troops) str.push(`兵力${opt.troops>0?'+':''}${opt.troops}`);
+            if(opt.morale) str.push(`民心${opt.morale>0?'+':''}${opt.morale}`);
+            return str.join(' | ') || '無';
+        }
+
+        function stampMemorial(decision) {
+            sfx.stamp();
+            const data = memorials[memorialIndex];
+            const impact = data.options[decision];
+            
+            // 動畫
+            const container = document.getElementById('stamp-container');
+            const stamp = document.createElement('div');
+            stamp.className = 'stamp-mark stamp-anim';
+            stamp.innerText = decision === 'approve' ? '准' : (decision === 'reject' ? '駁' : '緩');
+            stamp.style.left = `${Math.random() * 20 + 40}%`;
+            stamp.style.top = `${Math.random() * 20 + 40}%`;
+            container.appendChild(stamp);
+
+            // 套用數值
+            modifyStats(impact, impact.msg);
+
+            memorialIndex++;
+            setTimeout(() => {
+                container.innerHTML = '';
+                loadMemorial();
+            }, 1000);
+        }
+
+        // --- STREAMING_CHUNK: Mechanic 3 - Future Sight ---
+        function initFutureSight() {
+            const el = document.getElementById('screen-future');
+            el.classList.remove('hidden-screen'); el.classList.add('flex');
+            document.getElementById('screen-future').classList.remove('future-active');
+        }
+
+        function peekFuture(isActive) {
+            const el = document.getElementById('screen-future');
+            if (isActive) {
+                sfx.playTone(600, 'sine', 1.0, 0.05); // 神秘音效
+                el.classList.add('future-active');
+            } else {
+                el.classList.remove('future-active');
+            }
+        }
+
+        function selectTactic(type) {
+            sfx.click();
+            if (type === 'aggressive') {
+                modifyStats({ stress: 30, troops: -30, morale: 20 }, "發動奇襲！大勝但兵力嚴重受損。");
+            } else {
+                modifyStats({ rations: 20, morale: -20, stress: -10 }, "穩紮穩打。保全實力，但錯失良機。");
+            }
+            setTimeout(completeCurrentEvent, 1000);
+        }
+
+        // --- STREAMING_CHUNK: Mechanic 4 - Wuzhang Countdown ---
+        let wuzhangTasks = [
+            { t: "任命接班人", d: "蔣琬或費禕？", a: "蔣琬 (穩健)", b: "楊儀 (激進)", res: {a:{morale:10, stress:-10}, b:{troops:10, stress:20}} },
+            { t: "退軍計畫", d: "如何安全撤退？", a: "秘不發喪", b: "全軍疾退", res: {a:{troops:20, stress:10}, b:{troops:-20, morale:-10}} },
+            { t: "最後遺表", d: "給後主的遺言", a: "勸勉內政", b: "懇求北伐", res: {a:{morale:20, stress:-20}, b:{stress:30}} }
+        ];
+        let wuzhangIndex = 0;
+
+        function initCountdown() {
+            const el = document.getElementById('screen-countdown');
+            el.classList.remove('hidden-screen'); el.classList.add('flex');
+            wuzhangIndex = 0;
+            
+            // 啟動沙漏動畫
+            document.getElementById('sand-top').classList.add('sand-draining');
+            document.getElementById('sand-top').style.animationDuration = '15s'; // 15秒倒數
+            document.getElementById('sand-bottom').style.transitionDuration = '15s';
+            setTimeout(()=> { document.getElementById('sand-bottom').style.height = '100%'; }, 50);
+
+            // 每秒扣健康，增加壓力
+            sfx.warning();
+            healthDrainInterval = setInterval(() => {
+                modifyStats({ health: -5, stress: 5 });
+                if(stats.health <= 0) {
+                    clearInterval(healthDrainInterval);
+                    forceEarlyEnd();
+                }
+            }, 1000);
+
+            loadWuzhangTask();
+        }
+
+        function loadWuzhangTask() {
+            if (wuzhangIndex >= wuzhangTasks.length) {
+                clearInterval(healthDrainInterval);
+                setTimeout(completeCurrentEvent, 1000);
+                return;
+            }
+            const task = wuzhangTasks[wuzhangIndex];
+            document.getElementById('wuzhang-task-title').innerText = task.t;
+            document.getElementById('wuzhang-task-desc').innerText = task.d;
+            
+            const opts = document.getElementById('wuzhang-options');
+            opts.innerHTML = `
+                <button onclick="handleWuzhang('${task.t}', 'a')" class="bg-stone-800 hover:bg-stone-700 text-xs py-3 rounded border border-stone-600">${task.a}</button>
+                <button onclick="handleWuzhang('${task.t}', 'b')" class="bg-stone-800 hover:bg-stone-700 text-xs py-3 rounded border border-stone-600">${task.b}</button>
+            `;
+        }
+
+        function handleWuzhang(title, choice) {
+            sfx.stamp();
+            const task = wuzhangTasks[wuzhangIndex];
+            modifyStats(task.res[choice], `${title} 已決。`);
+            wuzhangIndex++;
+            loadWuzhangTask();
+        }
+
+        function forceEarlyEnd() {
+            clearInterval(healthDrainInterval);
+            // 強制跳轉到審判，健康=0
+            ['balance', 'memorial', 'future', 'countdown'].forEach(id => {
+                const el = document.getElementById(`screen-${id}`);
+                if(el) { el.classList.add('hidden-screen'); el.classList.remove('flex'); }
+            });
+            document.getElementById('screen-timeline').classList.add('hidden-screen');
+            document.getElementById('screen-timeline').classList.remove('flex');
+            initJudgment();
+        }
+
+        // --- STREAMING_CHUNK: Ending & Judgment ---
+        function initJudgment() {
+            const el = document.getElementById('screen-judgment');
+            el.classList.remove('hidden-screen'); el.classList.add('flex');
+            
+            const container = document.getElementById('judgment-dialogues');
+            container.innerHTML = '';
+            
+            const judges = [
+                { role: "百姓", text: stats.morale > 60 ? "丞相愛民如子，我們安居樂業。" : "連年北伐，家破人亡啊..." },
+                { role: "將軍", text: stats.troops > 60 ? "兵強馬壯，未竟全功，實屬遺憾！" : "兵力耗盡，無力回天。" },
+                { role: "後主", text: stats.health <= 0 ? "相父！為何棄朕而去..." : "相父健在，實乃大漢之福。" },
+                { role: "杜甫", text: stats.stress > 80 ? "鞠躬盡瘁，死而後已。長使英雄淚滿襟！" : "或許，這才是不朽的忠臣典範。" }
+            ];
+
+            // 逐一顯示評價
+            judges.forEach((j, i) => {
+                setTimeout(() => {
+                    sfx.click();
+                    const div = document.createElement('div');
+                    div.className = "bg-stone-900 border border-stone-800 p-4 rounded-xl opacity-0 transform translate-y-4 transition-all duration-500 text-sm";
+                    div.innerHTML = `<span class="text-amber-500 font-bold serif-text">${j.role}：</span> <span class="text-stone-300 tracking-wider">${j.text}</span>`;
+                    container.appendChild(div);
+                    setTimeout(()=> { div.style.opacity = 1; div.style.transform = 'translateY(0)'; }, 50);
+                }, i * 1500);
+            });
+
+            setTimeout(showFinalVerdict, judges.length * 1500 + 1000);
+        }
+
+        function showFinalVerdict() {
+            sfx.success();
+            const card = document.getElementById('final-verdict');
+            const title = document.getElementById('end-title');
+            const poem = document.getElementById('end-poem');
+            const desc = document.getElementById('end-desc');
+            const icon = document.getElementById('end-icon');
+
+            if (stats.health <= 0) {
+                icon.innerText = "🏚️";
+                title.innerText = "蜀漢提前滅亡";
+                title.classList.replace('text-red-500', 'text-stone-500');
+                poem.innerText = "過度勞累，天命難違";
+                desc.innerText = "你在平衡理想與現實中失敗了。過高的壓力與枯竭的健康，讓丞相提早倒下。群龍無首，蜀漢政權隨之崩潰。歷史未能重演其壯烈，只留下短暫的哀歌。";
+            } 
+            else if (stats.morale > 70 && stats.troops < 40) {
+                icon.innerText = "🕊️";
+                title.innerText = "偏安一隅的和平成就";
+                title.classList.replace('text-red-500', 'text-sky-400');
+                poem.innerText = "休養生息，偏安歲月";
+                desc.innerText = "你說服丞相放棄了北伐。雖然未能復興漢室，但益州百姓得以安居樂業。然而，缺乏進取也讓蜀漢永遠失去了逐鹿中原的機會，成為歷史長河中偏安的一角。";
+            }
+            else if (stats.troops > 80 && stats.rations > 70) {
+                icon.innerText = "⚔️";
+                title.innerText = "北伐成功，漢室復興";
+                title.classList.replace('text-red-500', 'text-amber-400');
+                poem.innerText = "逆轉乾坤，天命在我";
+                desc.innerText = "不可思議！你精準地管控了物資與丞相的壓力，並抓住了最佳的戰機。祁山奇兵奏效，蜀軍直搗長安！你成功改寫了《蜀相》的悲劇命運。";
+            }
+            else if (stats.health > 20 && stats.stress < 50 && stats.troops > 50 && stats.morale > 50) {
+                icon.innerText = "⏳";
+                title.innerText = "【隱藏結局】多活十年";
+                title.classList.replace('text-red-500', 'text-emerald-400');
+                poem.innerText = "天命可違，薪火相傳";
+                desc.innerText = "你完美地平衡了所有的國家資源與丞相的身心健康。不僅穩住了前線，也為後方培養了充足的人才。諸葛亮得以延壽十年，蜀漢的命運有了無限可能。";
+            }
+            else {
+                // 史實結局
+                icon.innerText = "🕯️";
+                title.innerText = "出師未捷身先死";
+                poem.innerText = "長使英雄淚滿襟";
+                desc.innerText = "這就是歷史的原貌。明知不可為而為之的堅持，鞠躬盡瘁的忠誠。雖然未能一統天下，但這種精神感動了千百年後的杜甫，寫下了不朽的《蜀相》。";
+            }
+
+            document.getElementById('end-health').innerText = stats.health;
+            document.getElementById('end-stress').innerText = stats.stress;
+            document.getElementById('end-morale').innerText = stats.morale;
+
+            card.style.opacity = 1;
+            card.style.transform = 'translateY(0)';
+        }
+
+        // 初始化 HUD
+        updateHUD();
+    </script>
+</body>
+</html>
